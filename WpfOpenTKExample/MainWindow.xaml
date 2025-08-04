@@ -12,5 +12,46 @@
     mc:Ignorable="d">
     <Grid>
         <opentk:GLWpfControl x:Name="glControl" />
+        <Border
+            Margin="10"
+            Padding="10"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Top"
+            Background="#AA000000"
+            CornerRadius="5">
+            <StackPanel>
+                <TextBlock
+                    Margin="0,0,0,5"
+                    FontSize="14"
+                    FontWeight="Bold"
+                    Foreground="White"
+                    Text="控制说明" />
+
+                <TextBlock
+                    FontSize="11"
+                    Foreground="White"
+                    Text="• 左键拖拽：平移视图" />
+
+                <TextBlock
+                    FontSize="11"
+                    Foreground="White"
+                    Text="• 鼠标滚轮：缩放视图" />
+
+                <TextBlock
+                    FontSize="11"
+                    Foreground="White"
+                    Text="• R键：重置视图" />
+
+                <TextBlock
+                    FontSize="11"
+                    Foreground="White"
+                    Text="• C键：切换视锥剔除" />
+
+                <TextBlock
+                    FontSize="11"
+                    Foreground="White"
+                    Text="• ESC键：退出程序" />
+            </StackPanel>
+        </Border>
     </Grid>
 </Window>

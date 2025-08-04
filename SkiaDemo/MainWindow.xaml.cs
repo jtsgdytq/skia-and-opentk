@@ -24,36 +24,38 @@ namespace SkiaDemo
         private int frameCount = 0;
         private bool dataReady = false;
 
-        // 视图控制变量
+        // View control variables
         private float cameraX = 0;
         private float cameraY = 0;
         private float zoomLevel = 1.0f;
         private const float MIN_ZOOM = 0.01f;
         private const float MAX_ZOOM = 50.0f;
 
-        // 鼠标交互变量
+        // Mouse interaction variables
         private bool isPanning = false;
         private Point lastMousePosition;
         private bool isMouseOverControl = false;
 
-        // 性能统计和配置
-        private const int SHAPES_PER_TYPE = 10000; // 每种图形的数量
+        // Performance statistics and configuration
+        private const int SHAPES_PER_TYPE = 10000; // Number of shapes per type
         private DispatcherTimer statusTimer;
         private DispatcherTimer renderTimer2;
 
-        // SkiaSharp 预编译的图形路径和画笔
+        // SkiaSharp precompiled graphic paths and brushes
         private SKPath circlePath;
         private SKPath rectanglePath;
         private SKPath polygonPath;
         private SKPaint shapePaint;
 
-        // 视锥剔除优化
+        // Frustum culling optimization
         private SKRect viewBounds;
         private bool enableCulling = true;
 
         public MainWindow()
         {
             InitializeComponent();
+
+            GetSkiaBackendType();
 
             if (skiaCanvas == null)
             {
@@ -64,58 +66,58 @@ namespace SkiaDemo
 
             try
             {
-                Console.WriteLine("Starting SkiaSharp initialization...");
+                Debug.WriteLine("Starting SkiaSharp initialization...");
 
-                // 设置SkiaSharp事件
+                // Setup SkiaSharp events
                 skiaCanvas.PaintSurface += OnPaintSurface;
 
-                // 设置状态更新定时器
+                // Setup status update timer
                 SetupStatusTimer();
                 SetupRenderTimer();
 
-                // 添加鼠标事件处理
+                // Add mouse event handling
                 SetupMouseEvents();
 
-                // 预创建绘图资源
+                // Pre-create drawing resources
                 InitializeSkiaResources();
 
-                // 异步初始化数据
+                // Asynchronously initialize data
                 InitializeDataAsync();
 
-                Console.WriteLine("使用说明：");
-                Console.WriteLine("- 左键拖拽：平移视图");
-                Console.WriteLine("- 鼠标滚轮：缩放视图");
-                Console.WriteLine("- R键：重置视图");
-                Console.WriteLine("- C键：切换视锥剔除");
-                Console.WriteLine("- ESC键：退出程序");
-                Console.WriteLine("正在生成图形数据，请稍候...");
+                Debug.WriteLine("Controls:");
+                Debug.WriteLine("- Left drag: Pan view");
+                Debug.WriteLine("- Mouse wheel: Zoom view");
+                Debug.WriteLine("- R key: Reset view");
+                Debug.WriteLine("- C key: Toggle frustum culling");
+                Debug.WriteLine("- ESC key: Exit program");
+                Debug.WriteLine("Generating shape data, please wait...");
             }
             catch (Exception ex)
             {
                 MessageBox.Show($"Initialization failed: {ex.Message}");
-                Console.WriteLine($"Initialization error: {ex}");
+                Debug.WriteLine($"Initialization error: {ex}");
                 Close();
             }
         }
 
         private void InitializeSkiaResources()
         {
-            // 创建复用的画笔
+            // Create reusable paint
             shapePaint = new SKPaint
             {
                 IsAntialias = true,
                 Style = SKPaintStyle.Fill
             };
 
-            // 预创建圆形路径
+            // Pre-create circle path
             circlePath = new SKPath();
             circlePath.AddCircle(0, 0, 1);
 
-            // 预创建矩形路径 - 修复AddRect调用
+            // Pre-create rectangle path - Fix AddRect call
             rectanglePath = new SKPath();
-            rectanglePath.AddRect(new SKRect(-1, -1, 1, 1)); // 使用SKRect结构体
+            rectanglePath.AddRect(new SKRect(-1, -1, 1, 1)); // Use SKRect struct
 
-            // 预创建六边形路径
+            // Pre-create hexagon path
             polygonPath = new SKPath();
             for (int i = 0; i < 6; i++)
             {
@@ -149,7 +151,7 @@ namespace SkiaDemo
 
         private void SetupRenderTimer()
         {
-            // 60 FPS 渲染定时器
+            // 60 FPS render timer
             renderTimer2 = new DispatcherTimer();
             renderTimer2.Interval = TimeSpan.FromMilliseconds(16.67); // ~60 FPS
             renderTimer2.Tick += (s, e) => skiaCanvas.InvalidateVisual();
@@ -160,27 +162,27 @@ namespace SkiaDemo
         {
             try
             {
-                // 在后台线程生成数据
+                // Generate data on background thread
                 await Task.Run(() =>
                 {
-                    Console.WriteLine("开始生成图形数据...");
+                    Debug.WriteLine("Starting shape data generation...");
                     GenerateShapes();
-                    Console.WriteLine("图形数据生成完成");
+                    Debug.WriteLine("Shape data generation completed");
                 });
 
-                // 回到UI线程更新状态
+                // Return to UI thread to update status
                 Dispatcher.Invoke(() =>
                 {
                     dataReady = true;
-                    Console.WriteLine($"数据准备完成：圆形{SHAPES_PER_TYPE:N0}个，矩形{SHAPES_PER_TYPE:N0}个，多边形{SHAPES_PER_TYPE:N0}个");
-                    Console.WriteLine($"总计图形数：{SHAPES_PER_TYPE * 3:N0}个");
-                    Console.WriteLine("开始渲染...");
+                    Debug.WriteLine($"Data ready: {SHAPES_PER_TYPE:N0} circles, {SHAPES_PER_TYPE:N0} rectangles, {SHAPES_PER_TYPE:N0} polygons");
+                    Debug.WriteLine($"Total shapes: {SHAPES_PER_TYPE * 3:N0}");
+                    Debug.WriteLine("Starting render...");
                 });
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"数据初始化错误: {ex.Message}");
-                MessageBox.Show($"数据初始化失败: {ex.Message}");
+                Debug.WriteLine($"Data initialization error: {ex.Message}");
+                MessageBox.Show($"Data initialization failed: {ex.Message}");
             }
         }
 
@@ -245,16 +247,16 @@ namespace SkiaDemo
 
             if (Math.Abs(newZoom - zoomLevel) > 0.001f)
             {
-                // 以鼠标为中心缩放
+                // Zoom centered on mouse
                 Point mousePos = e.GetPosition(skiaCanvas);
 
-                // 转换鼠标位置到世界坐标
+                // Convert mouse position to world coordinates
                 float mouseWorldX = (float)((mousePos.X - skiaCanvas.ActualWidth / 2) / zoomLevel + cameraX);
                 float mouseWorldY = (float)((mousePos.Y - skiaCanvas.ActualHeight / 2) / zoomLevel + cameraY);
 
                 zoomLevel = newZoom;
 
-                // 重新计算相机位置以保持鼠标位置不变
+                // Recalculate camera position to keep mouse position unchanged
                 float newMouseWorldX = (float)((mousePos.X - skiaCanvas.ActualWidth / 2) / zoomLevel + cameraX);
                 float newMouseWorldY = (float)((mousePos.Y - skiaCanvas.ActualHeight / 2) / zoomLevel + cameraY);
 
@@ -270,12 +272,12 @@ namespace SkiaDemo
             if (e.Key == Key.R)
             {
                 ResetView();
-                Console.WriteLine("视图已重置");
+                Debug.WriteLine("View reset");
             }
             else if (e.Key == Key.C)
             {
                 enableCulling = !enableCulling;
-                Console.WriteLine($"视锥剔除: {(enableCulling ? "开启" : "关闭")}");
+                Debug.WriteLine($"Frustum culling: {(enableCulling ? "ON" : "OFF")}");
             }
         }
 
@@ -305,7 +307,7 @@ namespace SkiaDemo
             UpdateViewBounds();
         }
 
-        private void OnPaintSurface(object sender, SKPaintSurfaceEventArgs e)
+        private void OnPaintSurface(object sender, SKPaintGLSurfaceEventArgs e)
         {
             try
             {
@@ -313,7 +315,7 @@ namespace SkiaDemo
 
                 if (!dataReady)
                 {
-                    // 数据未准备好时显示加载画面
+                    // Show loading screen when data is not ready
                     canvas.Clear(SKColors.DarkGray);
 
                     using (var textPaint = new SKPaint
@@ -334,55 +336,55 @@ namespace SkiaDemo
 
                 renderTimer.Restart();
 
-                canvas.Clear(new SKColor(25, 25, 25)); // 深色背景
+                canvas.Clear(new SKColor(25, 25, 25)); // Dark background
 
-                // 设置变换矩阵 - 修复坐标系统
+                // Set transformation matrix - Fix coordinate system
                 canvas.Save();
 
-                // 移动到画布中心
+                // Move to canvas center
                 canvas.Translate(e.Info.Width / 2f, e.Info.Height / 2f);
 
-                // 应用缩放
+                // Apply scaling
                 canvas.Scale(zoomLevel, zoomLevel);
 
-                // 应用相机偏移
+                // Apply camera offset
                 canvas.Translate(-cameraX, -cameraY);
 
-                // 更新视图边界用于剔除
+                // Update view bounds for culling
                 UpdateViewBounds(e.Info.Width, e.Info.Height);
 
                 int renderedCount = 0;
 
-                // 渲染所有图形
+                // Render all shapes
                 renderedCount += RenderShapes(canvas, circles, ShapeType.Circle);
                 renderedCount += RenderShapes(canvas, rectangles, ShapeType.Rectangle);
                 renderedCount += RenderShapes(canvas, polygons, ShapeType.Polygon);
 
                 canvas.Restore();
 
-                // 显示调试信息
+                // Display debug info
                 DrawDebugInfo(canvas, e.Info, renderedCount);
 
                 renderTimer.Stop();
 
-                // 性能统计
+                // Performance statistics
                 frameTimes.Enqueue(renderTimer.Elapsed.TotalMilliseconds);
                 if (frameTimes.Count > 60)
                     frameTimes.Dequeue();
 
                 frameCount++;
 
-                // 减少控制台输出频率
+                // Reduce console output frequency
                 if (frameCount % 120 == 0)
                 {
                     double avgFrameTime = frameTimes.Average();
                     double fps = 1000.0 / avgFrameTime;
-                    Console.WriteLine($"渲染时间: {avgFrameTime:F2}ms, FPS: {fps:F1}, 渲染图形: {renderedCount:N0}/{SHAPES_PER_TYPE * 3:N0}");
+                    Debug.WriteLine($"Render time: {avgFrameTime:F2}ms, FPS: {fps:F1}, Rendered: {renderedCount:N0}/{SHAPES_PER_TYPE * 3:N0}");
                 }
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Render error: {ex}");
+                Debug.WriteLine($"Render error: {ex}");
             }
         }
 
@@ -393,7 +395,7 @@ namespace SkiaDemo
             int renderedCount = 0;
             SKPath basePath = null;
 
-            // 选择基础路径
+            // Select base path
             switch (shapeType)
             {
                 case ShapeType.Circle:
@@ -409,25 +411,25 @@ namespace SkiaDemo
 
             foreach (var shape in shapes)
             {
-                // 视锥剔除优化
+                // Frustum culling optimization
                 if (enableCulling && !IsShapeVisible(shape))
                     continue;
 
                 canvas.Save();
 
-                // 应用变换
+                // Apply transformation
                 canvas.Translate(shape.Position.X, shape.Position.Y);
                 canvas.Scale(shape.Scale, shape.Scale);
                 canvas.RotateRadians(shape.Rotation);
 
-                // 设置颜色
+                // Set color
                 shapePaint.Color = new SKColor(
                     (byte)(shape.Color.X * 255),
                     (byte)(shape.Color.Y * 255),
                     (byte)(shape.Color.Z * 255)
                 );
 
-                // 绘制图形
+                // Draw shape
                 canvas.DrawPath(basePath, shapePaint);
 
                 canvas.Restore();
@@ -439,13 +441,22 @@ namespace SkiaDemo
 
         private bool IsShapeVisible(Shape shape)
         {
-            // 简单的边界框检测
-            float margin = shape.Scale * 2; // 给一些边距
+            // Simple bounding box detection
+            float margin = shape.Scale * 2; // Give some margin
 
             return shape.Position.X + margin >= viewBounds.Left &&
                    shape.Position.X - margin <= viewBounds.Right &&
                    shape.Position.Y + margin >= viewBounds.Top &&
                    shape.Position.Y - margin <= viewBounds.Bottom;
+        }
+
+        private string GetSkiaBackendType()
+        {
+            // skiaCanvas.GRContext 为 null 表示使用 CPU 渲染，否则为 GPU 渲染
+            if (skiaCanvas.GRContext == null)
+                return "CPU";
+            else
+                return "GPU";
         }
 
         private void DrawDebugInfo(SKCanvas canvas, SKImageInfo info, int renderedCount)
@@ -469,33 +480,33 @@ namespace SkiaDemo
                     canvas.DrawText($"FPS: {fps:F1}", 10, y, textPaint);
                     y += lineHeight;
 
-                    canvas.DrawText($"渲染时间: {avgFrameTime:F2}ms", 10, y, textPaint);
+                    canvas.DrawText($"Render Time: {avgFrameTime:F2}ms", 10, y, textPaint);
                     y += lineHeight;
                 }
 
-                canvas.DrawText($"缩放: {zoomLevel:F3}x", 10, y, textPaint);
+                canvas.DrawText($"Zoom: {zoomLevel:F3}x", 10, y, textPaint);
                 y += lineHeight;
 
-                canvas.DrawText($"位置: ({cameraX:F1}, {cameraY:F1})", 10, y, textPaint);
+                canvas.DrawText($"Position: ({cameraX:F1}, {cameraY:F1})", 10, y, textPaint);
                 y += lineHeight;
 
-                canvas.DrawText($"渲染数量: {renderedCount:N0} / {SHAPES_PER_TYPE * 3:N0}", 10, y, textPaint);
+                canvas.DrawText($"Rendered: {renderedCount:N0} / {SHAPES_PER_TYPE * 3:N0}", 10, y, textPaint);
                 y += lineHeight;
 
-                canvas.DrawText($"剔除: {(enableCulling ? "开启" : "关闭")}", 10, y, textPaint);
+                canvas.DrawText($"Culling: {(enableCulling ? "ON" : "OFF")}", 10, y, textPaint);
                 y += lineHeight;
 
                 if (enableCulling)
                 {
                     float cullingRatio = (float)renderedCount / (SHAPES_PER_TYPE * 3) * 100;
-                    canvas.DrawText($"可见率: {cullingRatio:F1}%", 10, y, textPaint);
+                    canvas.DrawText($"Visible: {cullingRatio:F1}%", 10, y, textPaint);
                     y += lineHeight;
                 }
 
-                // 显示控制说明
-                y += 10; // 额外间距
-                canvas.DrawText("控制说明:", 10, y, textPaint);
-                y += lineHeight;
+                // Show control instructions
+                //y += 10; // Extra spacing
+                //canvas.DrawText("Controls:", 10, y, textPaint);
+                //y += lineHeight;
 
                 using (var smallTextPaint = new SKPaint
                 {
@@ -505,15 +516,15 @@ namespace SkiaDemo
                     Typeface = SKTypeface.Default
                 })
                 {
-                    canvas.DrawText("• 左键拖拽：平移视图", 10, y, smallTextPaint);
-                    y += lineHeight;
-                    canvas.DrawText("• 鼠标滚轮：缩放视图", 10, y, smallTextPaint);
-                    y += lineHeight;
-                    canvas.DrawText("• R键：重置视图", 10, y, smallTextPaint);
-                    y += lineHeight;
-                    canvas.DrawText("• C键：切换视锥剔除", 10, y, smallTextPaint);
-                    y += lineHeight;
-                    canvas.DrawText("• ESC键：退出程序", 10, y, smallTextPaint);
+                    //canvas.DrawText("• Left drag: Pan view", 10, y, smallTextPaint);
+                    //y += lineHeight;
+                    //canvas.DrawText("• Mouse wheel: Zoom view", 10, y, smallTextPaint);
+                    //y += lineHeight;
+                    //canvas.DrawText("• R key: Reset view", 10, y, smallTextPaint);
+                    //y += lineHeight;
+                    //canvas.DrawText("• C key: Toggle culling", 10, y, smallTextPaint);
+                    //y += lineHeight;
+                    //canvas.DrawText("• ESC key: Exit program", 10, y, smallTextPaint);
                 }
             }
         }
@@ -521,9 +532,9 @@ namespace SkiaDemo
         private void GenerateShapes()
         {
             const int batchSize = 1000;
-            const float worldSize = 2000f; // 增加世界尺寸
+            const float worldSize = 2000f; // Increase world size
 
-            // 生成圆形
+            // Generate circles
             for (int i = 0; i < SHAPES_PER_TYPE; i++)
             {
                 circles.Add(new Shape
@@ -547,7 +558,7 @@ namespace SkiaDemo
                 }
             }
 
-            // 生成矩形
+            // Generate rectangles
             for (int i = 0; i < SHAPES_PER_TYPE; i++)
             {
                 rectangles.Add(new Shape
@@ -571,7 +582,7 @@ namespace SkiaDemo
                 }
             }
 
-            // 生成多边形
+            // Generate polygons
             for (int i = 0; i < SHAPES_PER_TYPE; i++)
             {
                 polygons.Add(new Shape
@@ -605,20 +616,20 @@ namespace SkiaDemo
             else if (e.Key == Key.C)
             {
                 enableCulling = !enableCulling;
-                Console.WriteLine($"视锥剔除: {(enableCulling ? "开启" : "关闭")}");
+                Debug.WriteLine($"Frustum culling: {(enableCulling ? "ON" : "OFF")}");
             }
             base.OnKeyDown(e);
         }
 
         protected override void OnClosed(EventArgs e)
         {
-            // 停止定时器
+            // Stop timers
             statusTimer?.Stop();
             renderTimer2?.Stop();
 
             try
             {
-                // 清理SkiaSharp资源
+                // Clean up SkiaSharp resources
                 shapePaint?.Dispose();
                 circlePath?.Dispose();
                 rectanglePath?.Dispose();
@@ -628,17 +639,19 @@ namespace SkiaDemo
                 {
                     double avgTime = frameTimes.Average();
                     double avgFps = 1000.0 / avgTime;
-                    Console.WriteLine("\n=== 最终渲染性能统计 ===");
-                    Console.WriteLine($"总图形数: {(dataReady ? SHAPES_PER_TYPE * 3 : 0):N0}");
-                    Console.WriteLine($"平均每帧渲染时间: {avgTime:F2}ms");
-                    Console.WriteLine($"平均FPS: {avgFps:F1}");
-                    Console.WriteLine($"每秒渲染图形数: {(dataReady ? SHAPES_PER_TYPE * 3 * avgFps : 0):F0}");
-                    Console.WriteLine("使用SkiaSharp 2D渲染引擎");
+                    Debug.WriteLine("\n=== Final Rendering Performance Statistics ===");
+                    Debug.WriteLine($"Total shapes: {(dataReady ? SHAPES_PER_TYPE * 3 : 0):N0}");
+                    Debug.WriteLine($"Average frame time: {avgTime:F2}ms");
+                    Debug.WriteLine($"Average FPS: {avgFps:F1}");
+                    Debug.WriteLine($"Shapes rendered per second: {(dataReady ? SHAPES_PER_TYPE * 3 * avgFps : 0):F0}");
+                    Debug.WriteLine("Using SkiaSharp 2D rendering engine");
+                    // 检查当前渲染模式
+                    Debug.WriteLine(skiaCanvas.GRContext?.GetMaxSurfaceSampleCount(SKColorType.Rgba8888));
                 }
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Cleanup error: {ex.Message}");
+                Debug.WriteLine($"Cleanup error: {ex.Message}");
             }
 
             base.OnClosed(e);
@@ -660,7 +673,7 @@ namespace SkiaDemo
         public float Scale;
     }
 
-    // SKPoint3 结构体（如果不存在的话）
+    // SKPoint3 struct (if it doesn't exist)
     public struct SKPoint3
     {
         public float X { get; set; }

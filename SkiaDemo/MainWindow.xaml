@@ -12,10 +12,7 @@
     mc:Ignorable="d">
     <Grid Background="Black">
         <!--  SkiaSharp Canvas  -->
-        <skia:SKElement
-            x:Name="skiaCanvas"
-            
-            ClipToBounds="True" />
+        <skia:SKGLElement x:Name="skiaCanvas" ClipToBounds="True" />
 
         <!--  控制面板  -->
         <Border

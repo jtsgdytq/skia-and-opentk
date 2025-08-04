@@ -37,27 +37,30 @@ namespace WpfOpenTKExample
         private float[] polygonVertices;
         private uint[] polygonIndices;
 
-        // 实例化数据数组
+        // Instance data arrays
         private float[] circleInstanceData;
         private float[] rectangleInstanceData;
         private float[] polygonInstanceData;
 
-        // 视图控制变量
+        // View control variables
         private Matrix4 viewMatrix = Matrix4.Identity;
         private Vector2 cameraPosition = Vector2.Zero;
         private float zoomLevel = 1.0f;
         private const float MIN_ZOOM = 0.01f;
         private const float MAX_ZOOM = 50.0f;
 
-        // 鼠标交互变量
+        // Mouse interaction variables
         private bool isPanning = false;
         private Point lastMousePosition;
         private bool isMouseOverControl = false;
 
-        // 性能统计和配置
-        private const int SHAPES_PER_TYPE = 10000; // 每种图形的数量
+        // Performance statistics and configuration
+        private const int SHAPES_PER_TYPE = 10000; // Number of shapes per type
         private DispatcherTimer statusTimer;
         private bool isInitializing = false;
+
+        // Frustum culling (can be implemented later)
+        private bool enableCulling = true;
 
         public MainWindow()
         {
@@ -72,32 +75,27 @@ namespace WpfOpenTKExample
 
             try
             {
-                Console.WriteLine("Starting GLWpfControl initialization...");
+                Debug.WriteLine("Starting GLWpfControl initialization...");
                 var settings = new GLWpfControlSettings { MajorVersion = 3, MinorVersion = 3 };
                 glControl.Start(settings);
                 glControl.Render += OnRender;
-                Console.WriteLine("GLWpfControl started successfully.");
+                Debug.WriteLine("GLWpfControl started successfully.");
 
-                // 设置状态更新定时器
+                // Setup status update timer
                 SetupStatusTimer();
 
-                // 添加鼠标事件处理
+                // Add mouse event handling
                 SetupMouseEvents();
 
-                // 异步初始化数据
+                // Asynchronously initialize data
                 InitializeDataAsync();
 
-                Console.WriteLine("使用说明：");
-                Console.WriteLine("- 左键拖拽：平移视图");
-                Console.WriteLine("- 鼠标滚轮：缩放视图");
-                Console.WriteLine("- R键：重置视图");
-                Console.WriteLine("- ESC键：退出程序");
-                Console.WriteLine("正在生成图形数据，请稍候...");
+               
             }
             catch (Exception ex)
             {
                 MessageBox.Show($"Initialization failed: {ex.Message}");
-                Console.WriteLine($"Initialization error: {ex}");
+                Debug.WriteLine($"Initialization error: {ex}");
                 Close();
             }
         }
@@ -112,7 +110,7 @@ namespace WpfOpenTKExample
                 {
                     double avgFrameTime = frameTimes.Average();
                     double fps = 1000.0 / avgFrameTime;
-                    this.Title = $"OpenTK Viewer - FPS: {fps:F1} - Zoom: {zoomLevel:F3}x - Shapes: {(dataReady ? SHAPES_PER_TYPE * 3 : 0):N0}";
+                    this.Title = $"OpenTK Viewer - FPS: {fps:F1} - Zoom: {zoomLevel:F3}x - Shapes: {(dataReady ? SHAPES_PER_TYPE * 3 : 0):N0} - Culling: {(enableCulling ? "ON" : "OFF")}";
                 }
             };
             statusTimer.Start();
@@ -125,29 +123,29 @@ namespace WpfOpenTKExample
 
             try
             {
-                // 在后台线程生成数据
+                // Generate data on background thread
                 await Task.Run(() =>
                 {
-                    Console.WriteLine("开始生成图形数据...");
+                    Debug.WriteLine("Starting shape data generation...");
                     GenerateShapes();
                     CreateGeometryVertices();
                     PrepareInstanceData();
-                    Console.WriteLine("图形数据生成完成");
+                    Debug.WriteLine("Shape data generation completed");
                 });
 
-                // 回到UI线程更新状态
+                // Return to UI thread to update status
                 Dispatcher.Invoke(() =>
                 {
                     dataReady = true;
-                    Console.WriteLine($"数据准备完成：圆形{SHAPES_PER_TYPE:N0}个，矩形{SHAPES_PER_TYPE:N0}个，多边形{SHAPES_PER_TYPE:N0}个");
-                    Console.WriteLine($"总计图形数：{SHAPES_PER_TYPE * 3:N0}个");
-                    Console.WriteLine("开始渲染...");
+                    Debug.WriteLine($"Data ready: {SHAPES_PER_TYPE:N0} circles, {SHAPES_PER_TYPE:N0} rectangles, {SHAPES_PER_TYPE:N0} polygons");
+                    Debug.WriteLine($"Total shapes: {SHAPES_PER_TYPE * 3:N0}");
+                    Debug.WriteLine("Starting render...");
                 });
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"数据初始化错误: {ex.Message}");
-                MessageBox.Show($"数据初始化失败: {ex.Message}");
+                Debug.WriteLine($"Data initialization error: {ex.Message}");
+                MessageBox.Show($"Data initialization failed: {ex.Message}");
             }
             finally
             {
@@ -184,12 +182,18 @@ namespace WpfOpenTKExample
             if (isPanning && e.LeftButton == MouseButtonState.Pressed)
             {
                 Point currentPosition = e.GetPosition(glControl);
-                Vector2 delta = new Vector2(
-                    (float)(currentPosition.X - lastMousePosition.X) / (float)glControl.ActualWidth * 2.0f / zoomLevel,
-                    -(float)(currentPosition.Y - lastMousePosition.Y) / (float)glControl.ActualHeight * 2.0f / zoomLevel
-                );
 
-                cameraPosition += delta;
+                // Calculate delta in pixels, then convert to world space
+                float deltaPixelsX = (float)(currentPosition.X - lastMousePosition.X);
+                float deltaPixelsY = (float)(currentPosition.Y - lastMousePosition.Y);
+
+                // Convert pixel delta to world delta
+                float deltaWorldX = deltaPixelsX / (float)glControl.ActualWidth * 2.0f / zoomLevel;
+                float deltaWorldY = -deltaPixelsY / (float)glControl.ActualHeight * 2.0f / zoomLevel; // Flip Y
+
+                cameraPosition.X -= deltaWorldX;
+                cameraPosition.Y -= deltaWorldY;
+
                 lastMousePosition = currentPosition;
                 UpdateViewMatrix();
             }
@@ -206,33 +210,55 @@ namespace WpfOpenTKExample
 
         private void OnMouseWheel(object sender, MouseWheelEventArgs e)
         {
-            if (!isMouseOverControl) return;
+            if (!isMouseOverControl) return; // 鼠标未悬停在 OpenGL 控件上时不处理
 
+            // 获取当前鼠标在控件中的位置（像素坐标）
+            Point mousePos = e.GetPosition(glControl);
+
+            // 计算缩放因子：向上滚动放大，向下滚动缩小
             float zoomFactor = e.Delta > 0 ? 1.1f : 0.9f;
-            float newZoom = zoomLevel * zoomFactor;
 
-            newZoom = Math.Max(MIN_ZOOM, Math.Min(MAX_ZOOM, newZoom));
+            // 计算新的缩放值，并限制在最小值和最大值之间
+            float newZoom = Math.Clamp(zoomLevel * zoomFactor, MIN_ZOOM, MAX_ZOOM);
 
+            // 只有缩放发生了实际变化才继续
             if (Math.Abs(newZoom - zoomLevel) > 0.001f)
             {
-                Point mousePos = e.GetPosition(glControl);
-                Vector2 mouseWorldPos = ScreenToWorld(mousePos);
+                // 在缩放前，鼠标所在的位置对应的世界坐标
+                Vector2 worldPosBeforeZoom = ScreenToWorld(mousePos);
 
+                // 更新缩放值
                 zoomLevel = newZoom;
 
-                Vector2 newMouseWorldPos = ScreenToWorld(mousePos);
-                cameraPosition += mouseWorldPos - newMouseWorldPos;
+                // 更新视图矩阵（用于后续计算）
+                UpdateViewMatrix();
 
+                // 在缩放后，鼠标相同位置对应的新的世界坐标
+                Vector2 worldPosAfterZoom = ScreenToWorld(mousePos);
+
+                // 计算世界坐标的偏移（需要补偿的位移）
+                Vector2 delta = worldPosBeforeZoom - worldPosAfterZoom;
+
+                // 调整摄像机位置，使缩放过程保持鼠标下的内容固定
+                cameraPosition += delta;
+
+                // 再次更新视图矩阵以应用摄像机位移
                 UpdateViewMatrix();
             }
         }
+
 
         private void OnGLControlKeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key == Key.R)
             {
                 ResetView();
-                Console.WriteLine("视图已重置");
+                Debug.WriteLine("View reset");
+            }
+            else if (e.Key == Key.C)
+            {
+                enableCulling = !enableCulling;
+                Debug.WriteLine($"Frustum culling: {(enableCulling ? "ON" : "OFF")}");
             }
         }
 
@@ -241,9 +267,19 @@ namespace WpfOpenTKExample
             if (glControl.ActualWidth <= 0 || glControl.ActualHeight <= 0)
                 return Vector2.Zero;
 
-            float x = (float)(screenPos.X / glControl.ActualWidth * 2.0 - 1.0) / zoomLevel + cameraPosition.X;
-            float y = (float)(1.0 - screenPos.Y / glControl.ActualHeight * 2.0) / zoomLevel + cameraPosition.Y;
-            return new Vector2(x, y);
+            // Convert screen coordinates to normalized coordinates (0 to 1)
+            float normX = (float)(screenPos.X / glControl.ActualWidth);
+            float normY = (float)(screenPos.Y / glControl.ActualHeight);
+
+            // Convert to centered coordinates (-0.5 to 0.5)
+            float centerX = normX - 0.5f;
+            float centerY = 0.5f - normY; // Flip Y axis for OpenGL
+
+            // Convert to world coordinates
+            float worldX = centerX * 2.0f / zoomLevel + cameraPosition.X;
+            float worldY = centerY * 2.0f / zoomLevel + cameraPosition.Y;
+
+            return new Vector2(worldX, worldY);
         }
 
         private void ResetView()
@@ -255,18 +291,21 @@ namespace WpfOpenTKExample
 
         private void UpdateViewMatrix()
         {
-            viewMatrix = Matrix4.CreateScale(zoomLevel) * Matrix4.CreateTranslation(-cameraPosition.X, -cameraPosition.Y, 0);
+            //viewMatrix = Matrix4.CreateScale(zoomLevel) * Matrix4.CreateTranslation(-cameraPosition.X, -cameraPosition.Y, 0);
+            viewMatrix = Matrix4.CreateTranslation(-cameraPosition.X, -cameraPosition.Y, 0) * Matrix4.CreateScale(zoomLevel);
         }
 
         private void OnRender(TimeSpan delta)
         {
             try
             {
-                // 如果数据还没准备好，只渲染背景
+                // If data is not ready, only render background
                 if (!dataReady)
                 {
                     GL.ClearColor(0.2f, 0.2f, 0.2f, 1.0f);
                     GL.Clear(ClearBufferMask.ColorBufferBit);
+
+                    // Draw loading text (simplified - would need text rendering setup for proper implementation)
                     return;
                 }
 
@@ -274,7 +313,7 @@ namespace WpfOpenTKExample
                 {
                     try
                     {
-                        Console.WriteLine("Initializing OpenGL resources...");
+                        Debug.WriteLine("Initializing OpenGL resources...");
                         CheckOpenGLError("Before initialization");
 
                         GL.Enable(EnableCap.Blend);
@@ -285,56 +324,67 @@ namespace WpfOpenTKExample
                         UpdateViewMatrix();
 
                         initialized = true;
-                        Console.WriteLine("OpenGL resources initialized with instancing.");
+                        Debug.WriteLine("OpenGL resources initialized with instancing.");
                         CheckOpenGLError("After initialization");
                     }
                     catch (Exception ex)
                     {
-                        Console.WriteLine($"OpenGL initialization error: {ex.Message}");
+                        Debug.WriteLine($"OpenGL initialization error: {ex.Message}");
                         return;
                     }
                 }
 
                 renderTimer.Restart();
 
-                GL.ClearColor(0.1f, 0.1f, 0.1f, 1.0f);
+                GL.ClearColor(0.1f, 0.1f, 0.1f, 1.0f); // Dark background
                 GL.Clear(ClearBufferMask.ColorBufferBit);
 
                 GL.UseProgram(shaderProgram);
 
-                // 设置视图矩阵
+                // Set view matrix
                 int viewMatrixLocation = GL.GetUniformLocation(shaderProgram, "viewMatrix");
                 GL.UniformMatrix4(viewMatrixLocation, false, ref viewMatrix);
 
-                // 使用实例化渲染 - 分批处理以避免单次调用过大
+                int renderedCount = 0;
+
+                // Use instanced rendering - batch processing to avoid single calls being too large
                 if (circles.Count > 0)
+                {
                     RenderInstancedShapes(circleVAO, circleIndices.Length, circles.Count);
+                    renderedCount += circles.Count;
+                }
                 if (rectangles.Count > 0)
+                {
                     RenderInstancedShapes(rectangleVAO, rectangleIndices.Length, rectangles.Count);
+                    renderedCount += rectangles.Count;
+                }
                 if (polygons.Count > 0)
+                {
                     RenderInstancedShapes(polygonVAO, polygonIndices.Length, polygons.Count);
+                    renderedCount += polygons.Count;
+                }
 
                 renderTimer.Stop();
 
-                // 性能统计
+                // Performance statistics
                 frameTimes.Enqueue(renderTimer.Elapsed.TotalMilliseconds);
                 if (frameTimes.Count > 60)
                     frameTimes.Dequeue();
 
                 frameCount++;
 
-                // 减少控制台输出频率以避免UI阻塞
+                // Reduce console output frequency to avoid UI blocking
                 if (frameCount % 120 == 0)
                 {
                     double avgFrameTime = frameTimes.Average();
                     double fps = 1000.0 / avgFrameTime;
-                    Console.WriteLine($"渲染时间: {avgFrameTime:F2}ms, FPS: {fps:F1}, 图形总数: {SHAPES_PER_TYPE * 3:N0}");
+                    Debug.WriteLine($"Render time: {avgFrameTime:F2}ms, FPS: {fps:F1}, Rendered: {renderedCount:N0}/{SHAPES_PER_TYPE * 3:N0}");
                 }
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Render error: {ex}");
-                // 不显示消息框以避免进一步的UI问题
+                Debug.WriteLine($"Render error: {ex}");
+                // Don't show message box to avoid further UI issues
             }
         }
 
@@ -343,7 +393,7 @@ namespace WpfOpenTKExample
             ErrorCode error;
             while ((error = GL.GetError()) != ErrorCode.NoError)
             {
-                Console.WriteLine($"OpenGL Error at {context}: {error}");
+                Debug.WriteLine($"OpenGL Error at {context}: {error}");
             }
         }
 
@@ -425,35 +475,50 @@ namespace WpfOpenTKExample
 
         private void GenerateShapes()
         {
-            // 分批生成以避免长时间阻塞
+            // Generate in batches to avoid long blocking
             const int batchSize = 1000;
+            const float worldSize = 6.0f; // World size for better distribution
 
-            // 生成圆形
+            // Generate circles
             for (int i = 0; i < SHAPES_PER_TYPE; i++)
             {
                 circles.Add(new Shape
                 {
-                    Position = new Vector2((float)(random.NextDouble() * 6 - 3), (float)(random.NextDouble() * 6 - 3)),
+                    Position = new Vector2(
+                        (float)(random.NextDouble() * worldSize - worldSize / 2),
+                        (float)(random.NextDouble() * worldSize - worldSize / 2)
+                    ),
                     Rotation = (float)(random.NextDouble() * Math.PI * 2),
-                    Color = new Vector3((float)random.NextDouble(), (float)random.NextDouble(), (float)random.NextDouble()),
+                    Color = new Vector3(
+                        (float)random.NextDouble(),
+                        (float)random.NextDouble(),
+                        (float)random.NextDouble()
+                    ),
                     Scale = (float)(random.NextDouble() * 0.015 + 0.005)
                 });
 
-                // 每批处理后让出CPU时间
+                // Yield CPU time after each batch
                 if (i % batchSize == 0 && i > 0)
                 {
                     System.Threading.Thread.Yield();
                 }
             }
 
-            // 生成矩形
+            // Generate rectangles
             for (int i = 0; i < SHAPES_PER_TYPE; i++)
             {
                 rectangles.Add(new Shape
                 {
-                    Position = new Vector2((float)(random.NextDouble() * 6 - 3), (float)(random.NextDouble() * 6 - 3)),
+                    Position = new Vector2(
+                        (float)(random.NextDouble() * worldSize - worldSize / 2),
+                        (float)(random.NextDouble() * worldSize - worldSize / 2)
+                    ),
                     Rotation = (float)(random.NextDouble() * Math.PI * 2),
-                    Color = new Vector3((float)random.NextDouble(), (float)random.NextDouble(), (float)random.NextDouble()),
+                    Color = new Vector3(
+                        (float)random.NextDouble(),
+                        (float)random.NextDouble(),
+                        (float)random.NextDouble()
+                    ),
                     Scale = (float)(random.NextDouble() * 0.015 + 0.005)
                 });
 
@@ -463,14 +528,21 @@ namespace WpfOpenTKExample
                 }
             }
 
-            // 生成多边形
+            // Generate polygons
             for (int i = 0; i < SHAPES_PER_TYPE; i++)
             {
                 polygons.Add(new Shape
                 {
-                    Position = new Vector2((float)(random.NextDouble() * 6 - 3), (float)(random.NextDouble() * 6 - 3)),
+                    Position = new Vector2(
+                        (float)(random.NextDouble() * worldSize - worldSize / 2),
+                        (float)(random.NextDouble() * worldSize - worldSize / 2)
+                    ),
                     Rotation = (float)(random.NextDouble() * Math.PI * 2),
-                    Color = new Vector3((float)random.NextDouble(), (float)random.NextDouble(), (float)random.NextDouble()),
+                    Color = new Vector3(
+                        (float)random.NextDouble(),
+                        (float)random.NextDouble(),
+                        (float)random.NextDouble()
+                    ),
                     Scale = (float)(random.NextDouble() * 0.015 + 0.005)
                 });
 
@@ -483,8 +555,8 @@ namespace WpfOpenTKExample
 
         private void CreateGeometryVertices()
         {
-            // 创建圆形顶点 (简化版本以提高性能)
-            int segments = 12; // 减少段数提高性能
+            // Create circle vertices (simplified version for better performance)
+            int segments = 12; // Reduce segments for better performance
             List<float> vertices = new List<float>();
             List<uint> indices = new List<uint>();
 
@@ -505,7 +577,7 @@ namespace WpfOpenTKExample
             circleVertices = vertices.ToArray();
             circleIndices = indices.ToArray();
 
-            // 创建矩形顶点
+            // Create rectangle vertices
             rectangleVertices = new float[]
             {
                 -1.0f, -1.0f,
@@ -515,7 +587,7 @@ namespace WpfOpenTKExample
             };
             rectangleIndices = new uint[] { 0, 1, 2, 2, 3, 0 };
 
-            // 创建六边形顶点
+            // Create hexagon vertices
             int sides = 6;
             vertices.Clear();
             indices.Clear();
@@ -540,7 +612,7 @@ namespace WpfOpenTKExample
 
         private void PrepareInstanceData()
         {
-            // 准备圆形实例数据
+            // Prepare circle instance data
             circleInstanceData = new float[circles.Count * 7];
             for (int i = 0; i < circles.Count; i++)
             {
@@ -554,7 +626,7 @@ namespace WpfOpenTKExample
                 circleInstanceData[offset + 6] = circles[i].Scale;
             }
 
-            // 准备矩形实例数据
+            // Prepare rectangle instance data
             rectangleInstanceData = new float[rectangles.Count * 7];
             for (int i = 0; i < rectangles.Count; i++)
             {
@@ -568,7 +640,7 @@ namespace WpfOpenTKExample
                 rectangleInstanceData[offset + 6] = rectangles[i].Scale;
             }
 
-            // 准备多边形实例数据
+            // Prepare polygon instance data
             polygonInstanceData = new float[polygons.Count * 7];
             for (int i = 0; i < polygons.Count; i++)
             {
@@ -598,7 +670,7 @@ namespace WpfOpenTKExample
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Buffer setup error: {ex.Message}");
+                Debug.WriteLine($"Buffer setup error: {ex.Message}");
                 throw;
             }
         }
@@ -613,38 +685,38 @@ namespace WpfOpenTKExample
 
             GL.BindVertexArray(VAO);
 
-            // 设置几何顶点数据
+            // Set geometry vertex data
             GL.BindBuffer(BufferTarget.ArrayBuffer, VBO);
             GL.BufferData(BufferTarget.ArrayBuffer, vertices.Length * sizeof(float), vertices, BufferUsageHint.StaticDraw);
 
-            // 设置索引数据
+            // Set index data
             GL.BindBuffer(BufferTarget.ElementArrayBuffer, EBO);
             GL.BufferData(BufferTarget.ElementArrayBuffer, indices.Length * sizeof(uint), indices, BufferUsageHint.StaticDraw);
 
-            // 设置顶点位置属性
+            // Set vertex position attribute
             GL.VertexAttribPointer(0, 2, VertexAttribPointerType.Float, false, 2 * sizeof(float), IntPtr.Zero);
             GL.EnableVertexAttribArray(0);
 
-            // 设置实例数据
+            // Set instance data
             GL.BindBuffer(BufferTarget.ArrayBuffer, instanceVBO);
             GL.BufferData(BufferTarget.ArrayBuffer, instanceData.Length * sizeof(float), instanceData, BufferUsageHint.StaticDraw);
 
-            // 实例位置
+            // Instance position
             GL.VertexAttribPointer(1, 2, VertexAttribPointerType.Float, false, 7 * sizeof(float), IntPtr.Zero);
             GL.EnableVertexAttribArray(1);
             GL.VertexAttribDivisor(1, 1);
 
-            // 实例旋转
+            // Instance rotation
             GL.VertexAttribPointer(2, 1, VertexAttribPointerType.Float, false, 7 * sizeof(float), (IntPtr)(2 * sizeof(float)));
             GL.EnableVertexAttribArray(2);
             GL.VertexAttribDivisor(2, 1);
 
-            // 实例颜色
+            // Instance color
             GL.VertexAttribPointer(3, 3, VertexAttribPointerType.Float, false, 7 * sizeof(float), (IntPtr)(3 * sizeof(float)));
             GL.EnableVertexAttribArray(3);
             GL.VertexAttribDivisor(3, 1);
 
-            // 实例缩放
+            // Instance scale
             GL.VertexAttribPointer(4, 1, VertexAttribPointerType.Float, false, 7 * sizeof(float), (IntPtr)(6 * sizeof(float)));
             GL.EnableVertexAttribArray(4);
             GL.VertexAttribDivisor(4, 1);
@@ -664,17 +736,22 @@ namespace WpfOpenTKExample
                 Close();
             else if (e.Key == Key.R)
                 ResetView();
+            else if (e.Key == Key.C)
+            {
+                enableCulling = !enableCulling;
+                Debug.WriteLine($"Frustum culling: {(enableCulling ? "ON" : "OFF")}");
+            }
             base.OnKeyDown(e);
         }
 
         protected override void OnClosed(EventArgs e)
         {
-            // 停止定时器
+            // Stop timers
             statusTimer?.Stop();
 
             try
             {
-                // 清理OpenGL资源
+                // Clean up OpenGL resources
                 if (initialized)
                 {
                     GL.DeleteBuffer(circleVBO);
@@ -699,17 +776,17 @@ namespace WpfOpenTKExample
                 {
                     double avgTime = frameTimes.Average();
                     double avgFps = 1000.0 / avgTime;
-                    Console.WriteLine("\n=== 最终渲染性能统计 ===");
-                    Console.WriteLine($"总图形数: {(dataReady ? SHAPES_PER_TYPE * 3 : 0):N0}");
-                    Console.WriteLine($"平均每帧渲染时间: {avgTime:F2}ms");
-                    Console.WriteLine($"平均FPS: {avgFps:F1}");
-                    Console.WriteLine($"每秒渲染图形数: {(dataReady ? SHAPES_PER_TYPE * 3 * avgFps : 0):F0}");
-                    Console.WriteLine("使用实例化渲染技术优化");
+                    Debug.WriteLine("\n=== Final Rendering Performance Statistics ===");
+                    Debug.WriteLine($"Total shapes: {(dataReady ? SHAPES_PER_TYPE * 3 : 0):N0}");
+                    Debug.WriteLine($"Average frame time: {avgTime:F2}ms");
+                    Debug.WriteLine($"Average FPS: {avgFps:F1}");
+                    Debug.WriteLine($"Shapes rendered per second: {(dataReady ? SHAPES_PER_TYPE * 3 * avgFps : 0):F0}");
+                    Debug.WriteLine("Using instanced rendering optimization with OpenGL");
                 }
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Cleanup error: {ex.Message}");
+                Debug.WriteLine($"Cleanup error: {ex.Message}");
             }
 
             base.OnClosed(e);
